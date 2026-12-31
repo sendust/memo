@@ -161,7 +161,7 @@ function fileOf(m) {
 }
 function describe(m) {
   if (m.text) return m.text;
-  const kind = m.location ? "위치" : m.contact ? "연락처" : m.poll ? "투표"
+  const kind = m.rich_message ? "리치 메시지" : m.location ? "위치" : m.contact ? "연락처" : m.poll ? "투표"
     : m.new_chat_members ? "새 참여자: " + m.new_chat_members.map(nameOf).join(", ")
     : m.left_chat_member ? "퇴장: " + nameOf(m.left_chat_member) : "기타 메시지";
   return `[${kind}]` + (m.caption ? " " + m.caption : "");
@@ -473,6 +473,18 @@ async function handleUpdates(url, env) {
   return json({ ok: true, next_offset: next, messages: out });
 }
 
+// sendRichMessage html 모드 (Rich Message Limits: 텍스트 32768자)
+const RICH_MAX = 32768;
+function htmlToText(h) {
+  const ent = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " ", hellip: "…", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”" };
+  return String(h)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|li|tr|ul|ol|table|blockquote|pre|details|summary|aside|figure|figcaption|footer|tg-button-row)>|<hr\s*\/?>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "• ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === "#" ? (() => { try { return String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)); } catch { return m; } })() : (ent[e.toLowerCase()] ?? m))
+    .replace(/\n{3,}/g, "\n\n").trim();
+}
 async function handleSend(req, env) {
   let b = {};
   try { b = await req.json(); } catch { }
@@ -480,13 +492,18 @@ async function handleSend(req, env) {
   if (!B) return NO_BOT();
   const text = String(b.text || "");
   const chat_id = b.chat_id;
-  if (text.length > 4096) return json({ ok: false, error: "4096자를 넘는 메시지는 한 번에 보낼 수 없습니다." }, 400);
+  const rich = b.rich === true;   // HTML 모드: sendRichMessage 로 태그를 해석해 전송 (Bot API 10.1+)
+  const max = rich ? RICH_MAX : 4096;
+  if (text.length > max) return json({ ok: false, error: max.toLocaleString() + "자를 넘는 메시지는 한 번에 보낼 수 없습니다." }, 400);
   if (!text.trim() || chat_id === undefined || !/^-?\d+$/.test(String(chat_id)))
     return json({ ok: false, error: "chat_id / text 확인" }, 400);
-  const r = await tg(B.token, "sendMessage", { chat_id: Number(chat_id), text });
-  if (!r.ok) return json({ ok: false, error: r.description }, 502);
+  const r = rich
+    ? await tg(B.token, "sendRichMessage", { chat_id: Number(chat_id), rich_message: { html: text } })
+    : await tg(B.token, "sendMessage", { chat_id: Number(chat_id), text });
+  if (!r.ok) return json({ ok: false, error: (rich ? "HTML 전송 실패 (태그 확인): " : "") + r.description }, 502);
   const msg = slimMsg(r.result, false);
   msg.mine = true;
+  if (rich) { msg.text = htmlToText(text); msg.rich = true; }   // 화면·기록에는 태그를 뺀 글자로 표시
   await dbSave(env, B.id, [msg]);
   return json({ ok: true, message: msg });
 }
@@ -1090,7 +1107,7 @@ const APP_HTML = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><me
 .dlg #bOk{text-align:center}.dlg .err{color:var(--err);font-size:13px;min-height:18px}
 .empty{margin:auto;color:var(--muted);text-align:center;padding:20px}
 form.send{display:flex;gap:8px;padding:10px;background:var(--panel)}
-form.send{align-items:flex-end}form.send textarea{flex:1;resize:none;height:44px;max-height:140px}form.send.big textarea{height:45vh;max-height:none;resize:vertical}form.send #ex{flex:none;width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--panel2);color:var(--txt)}form.send #ex svg{width:22px;height:22px}form.send.big #ex{background:var(--acc);color:#fff}form.send #at,form.send #sb{height:44px}form.send #og{flex:none;width:44px;height:44px;padding:0;background:var(--panel2);color:var(--txt);font-size:18px}form.send #og.on{background:var(--acc);color:#fff}
+form.send{align-items:flex-end}form.send textarea{flex:1;resize:none;height:44px;max-height:140px}form.send.big textarea{height:45vh;max-height:none;resize:vertical}form.send #ex{flex:none;width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--panel2);color:var(--txt)}form.send #ex svg{width:22px;height:22px}form.send.big #ex{background:var(--acc);color:#fff}form.send #at,form.send #sb{height:44px}form.send #og{flex:none;width:44px;height:44px;padding:0;background:var(--panel2);color:var(--txt);font-size:18px}form.send #og.on{background:var(--acc);color:#fff}form.send #hm{flex:none;height:44px;padding:0 8px;background:var(--panel2);color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.5px}form.send #hm.on{background:var(--acc);color:#fff}@media (max-width:480px){form.send #at,form.send #og,form.send #ex{width:36px}form.send #hm{padding:0 4px;font-size:10px;letter-spacing:0}}
 form.send #at{background:var(--panel2);color:var(--txt);padding:10px 12px}
 #st{padding:0 16px 10px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--panel2)}
 .side h2 button{padding:6px 12px;font-size:13px;flex:none}
@@ -1107,7 +1124,7 @@ form.send #at{background:var(--panel2);color:var(--txt);padding:10px 12px}
   <div id="log"><div class="empty">봇이 받은 메시지가 여기 표시됩니다.<br>그룹/개인 대화에서 봇에게 메시지를 보내면 목록에 나타납니다.</div></div>
   <div id="ups"></div>
   <div id="cnt" hidden></div>
-  <form class="send" id="sf"><button type="button" id="at" title="파일 첨부 (끌어다 놓기·붙여넣기 가능)" disabled>📁</button><button type="button" id="og" aria-pressed="false">🖼️</button><input type="file" id="fi" multiple hidden>
+  <form class="send" id="sf"><button type="button" id="at" title="파일 첨부 (끌어다 놓기·붙여넣기 가능)" disabled>📁</button><button type="button" id="og" aria-pressed="false">🖼️</button><button type="button" id="hm" aria-pressed="false">HTML</button><input type="file" id="fi" multiple hidden>
    <textarea id="tx" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈) · 파일은 끌어다 놓기" disabled></textarea><button type="button" id="ex" title="입력창 크게 (여러 줄 입력)" aria-pressed="false"></button><button id="sb" disabled>전송</button></form>
  </section>
 </div>
@@ -1349,7 +1366,7 @@ async function sendFiles(list){
  uploading++;
  try{for(let i=0;i<files.length;i++){await upload(files[i],cap,rows[i]);cap=''}}finally{uploading--}
 }
-let ORIG=false;try{ORIG=localStorage.getItem('tgw_orig')==='1'}catch(e){}function setOrig(on,say){ORIG=on;const b=$('og');b.textContent=on?'💾':'🖼️';b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');b.title=on?'이미지 전송: 원본 파일 (압축 없음) · 누르면 사진으로 전환':'이미지 전송: 사진 (텔레그램이 압축) · 누르면 원본 파일로 전환';try{localStorage.setItem('tgw_orig',on?'1':'')}catch(e){}if(say)$('st').textContent=on?'💾 이미지를 원본 파일로 보냅니다 (압축 없음)':'🖼️ 이미지를 사진으로 보냅니다 (텔레그램이 압축)'}setOrig(ORIG,false);$('og').onclick=()=>setOrig(!ORIG,true);$('at').onclick=()=>$('fi').click();
+let ORIG=false;try{ORIG=localStorage.getItem('tgw_orig')==='1'}catch(e){}function setOrig(on,say){ORIG=on;const b=$('og');b.textContent=on?'💾':'🖼️';b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');b.title=on?'이미지 전송: 원본 파일 (압축 없음) · 누르면 사진으로 전환':'이미지 전송: 사진 (텔레그램이 압축) · 누르면 원본 파일로 전환';try{localStorage.setItem('tgw_orig',on?'1':'')}catch(e){}if(say)$('st').textContent=on?'💾 이미지를 원본 파일로 보냅니다 (압축 없음)':'🖼️ 이미지를 사진으로 보냅니다 (텔레그램이 압축)'}setOrig(ORIG,false);$('og').onclick=()=>setOrig(!ORIG,true);let RICH=false;try{RICH=localStorage.getItem('tgw_rich')==='1'}catch(e){}function setRich(on,say){RICH=on;const b=$('hm');b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');b.title=on?'HTML 모드: <b> <i> <u> <a href> <code> 등 태그를 해석해 보냄 (최대 32,768자) · 누르면 일반 텍스트로 전환':'일반 텍스트 모드 · 누르면 HTML 태그를 해석해 보내는 모드로 전환';try{localStorage.setItem('tgw_rich',on?'1':'')}catch(e){}if(say){$('st').textContent=on?'HTML 모드: 태그를 해석해 보냅니다 (예: <b>굵게</b>)':'일반 텍스트로 보냅니다';upd()}}setRich(RICH,false);$('hm').onclick=()=>setRich(!RICH,true);$('at').onclick=()=>$('fi').click();
 $('fi').onchange=()=>{sendFiles($('fi').files);$('fi').value=''};
 $('tx').addEventListener('paste',e=>{const fs=e.clipboardData&&e.clipboardData.files;if(fs&&fs.length){e.preventDefault();sendFiles(fs)}});
 let dragN=0;const main=$('main');
@@ -1363,7 +1380,7 @@ main.addEventListener('drop',e=>{e.preventDefault();dragN=0;main.classList.remov
 // ---------- 텍스트 전송 (4,096자 초과 시 분할/파일 선택) ----------
 const LIMIT=4096;
 function upd(){const tx=$('tx');if(!$('sf').classList.contains('big')){tx.style.height='44px';tx.style.height=tx.value?Math.max(44,Math.min(tx.scrollHeight+2,140))+'px':'44px'}const n=tx.value.length,c=$('cnt');
- if(n>3500){c.hidden=false;c.textContent=n.toLocaleString()+' / 4,096자'+(n>LIMIT?' · 전송 시 분할 또는 파일 전송을 선택합니다':'');c.classList.toggle('over',n>LIMIT)}else c.hidden=true}
+ const L=RICH?32768:LIMIT;if(n>(RICH?30000:3500)){c.hidden=false;c.textContent=n.toLocaleString()+' / '+L.toLocaleString()+'자'+(n>L?(RICH?' · HTML 모드 한도 초과':' · 전송 시 분할 또는 파일 전송을 선택합니다'):'');c.classList.toggle('over',n>L)}else c.hidden=true}
 $('tx').addEventListener('input',upd);
 function splitText(t){
  const out=[];let rest=t;
@@ -1385,13 +1402,14 @@ function ask(len,n){return new Promise(res=>{
  d.onclick=e=>{if(e.target===d)done(null)};
 })}
 async function postText(t){
- const j=await post('/api/send',{bot:BOT,chat_id:cur,text:t});
+ const j=await post('/api/send',{bot:BOT,chat_id:cur,text:t,rich:RICH});
  if(j.ok){j.message.mine=true;add(j.message);save();renderChats();renderLog.force=true;renderLog()}
  return j;
 }
 $('sf').onsubmit=async e=>{e.preventDefault();const t=$('tx').value;if(!t.trim()||!cur||sending)return;
  let how='single',parts=[t];
- if(t.length>LIMIT){parts=splitText(t);how=await ask(t.length,parts.length);if(!how){$('tx').focus();return}}
+ if(RICH&&t.length>32768){alert('HTML 모드는 한 번에 32,768자까지 보낼 수 있습니다.');return}
+ if(!RICH&&t.length>LIMIT){parts=splitText(t);how=await ask(t.length,parts.length);if(!how){$('tx').focus();return}}
  sending=true;$('sb').disabled=true;
  try{
   if(how==='file'){
