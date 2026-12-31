@@ -31,6 +31,7 @@
 | 📁 파일 송수신 | 사진·문서 업로드(최대 50MB), 다운로드(최대 20MB), 끌어다 놓기·붙여넣기 지원 |
 | 🖼️ / 💾 이미지 전송 방식 | 토글 버튼으로 사진(`sendPhoto`, 압축) 또는 원본 파일(`sendDocument`, 무압축) 선택 |
 | ✂ 긴 메시지 | 4,096자를 넘으면 "나눠 보내기" 또는 ".txt 파일로 보내기" 선택 |
+| HTML 모드 | 버튼을 켜면 `<b>`, `<a href>`, `<code>` 같은 HTML 태그를 해석해 서식 있는 메시지로 전송 (`sendRichMessage`, 최대 32,768자) |
 | ⤢ 큰 입력창 | 확장 버튼으로 여러 줄 입력 모드 (Enter 줄바꿈 · Ctrl+Enter 전송) |
 | 🗂 여러 봇 (탭) | API 토큰으로 봇을 추가·제거하고 탭으로 전환. 추가 봇 토큰은 서버에 암호화 저장 |
 | 🗄 서버 저장 | 봇·대화방마다 최근 N개 메시지를 D1에 저장 → 다른 PC에서도 같은 기록 |
@@ -194,6 +195,12 @@ npx wrangler deploy
 
    - 사진 모드에서도 JPEG·PNG·WEBP 이고 10MB 이하일 때만 사진으로 보내고, 그 외(GIF·BMP 등)는 항상 파일로 보냅니다.
    - 사진 전송이 실패하면 자동으로 파일로 다시 보냅니다.
+6. 🖼️ 옆 **HTML** 버튼을 켜면 입력한 HTML 태그를 해석해 서식 있는 메시지로 보냅니다. (Bot API 10.1 `sendRichMessage`, 선택은 브라우저에 저장)
+   - 예: `<b>굵게</b> <i>기울임</i> <a href="https://t.me">링크</a> <code>코드</code>`
+   - 사용할 수 있는 태그: `<b> <i> <u> <s> <code> <pre> <a> <h1>~<h6> <p> <br> <ul>/<ol>/<li> <blockquote> <table> <details> <tg-spoiler>` 등 ([Rich HTML style](https://core.telegram.org/bots/api#rich-message-formatting-options) 참고)
+   - 한 번에 32,768자까지 보낼 수 있고, 지원하지 않는 태그가 있으면 "HTML 전송 실패 (태그 확인)" 오류가 표시됩니다.
+   - 웹 화면과 서버 기록에는 태그를 뺀 글자로 저장됩니다.
+   - 끄면 일반 텍스트(`sendMessage`)로 보내며, 태그도 글자 그대로 전송됩니다.
 
 ### 5-3. 메시지 복사·삭제
 
@@ -330,7 +337,7 @@ irm https://memo.<서브도메인>.workers.dev/cliwin | iex
 | `/api/bots` | GET | ✅ | 봇 목록, 저장 개수, 세션 종류 |
 | `/api/bots/add` · `/api/bots/remove` | POST | ✅ | 봇 추가·제거 |
 | `/api/updates?bot=&offset=` | GET | ✅ | 새 메시지 가져오기 (getUpdates) |
-| `/api/send` | POST | ✅ | 텍스트 전송 |
+| `/api/send` | POST | ✅ | 텍스트 전송 (`rich: true` 면 HTML 로 `sendRichMessage`) |
 | `/api/upload?bot=&chat_id=&kind=` | POST | ✅ | 파일 업로드 (스트리밍 중계) |
 | `/api/file?bot=&id=` | GET | ✅ | 파일 다운로드 (스트리밍 중계) |
 | `/api/history?bot=` | GET | ✅ | 서버 저장 기록 (임시 세션은 빈 목록) |
